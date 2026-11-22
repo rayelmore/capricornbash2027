@@ -162,7 +162,7 @@ const unpack = (col, data) => {
   if (col==='cb_golf' && Array.isArray(data.groups)) return {...data, groups: data.groups.map(g=>Array.isArray(g)?g:(g.p||[]))};
   return data;
 };
-const S = { posts:[], comments:[], dates:[], golf:[], people:[], pay:{}, info:null, paysum:null, config:null, photos:[], me:null, route:'home', open:{}, scores:[], ctp:[], hcp:{}, courses:{}, games:null };
+const S = { extras:[], posts:[], comments:[], dates:[], golf:[], people:[], pay:{}, info:null, paysum:null, config:null, photos:[], me:null, route:'home', open:{}, scores:[], ctp:[], hcp:{}, courses:{}, games:null };
 let DB;
 async function initDemo(){
   const mem = {}; const subs = {};
@@ -245,7 +245,7 @@ function start(){
   DB.sub('cb_ctp', v=>{ S.ctp=v; render(); });
   DB.sub('cb_hcp', v=>{ S.hcp=Object.fromEntries(v.map(x=>[x.id,x])); render(); });
   DB.sub('cb_courses', v=>{ S.courses=Object.fromEntries(v.map(x=>[x.id,x])); render(); });
-  DB.sub('cb_meta', v=>{ S.info=v.find(x=>x.id==='info'); S.paysum=v.find(x=>x.id==='paysum'); S.config=v.find(x=>x.id==='config'); S.games=v.find(x=>x.id==='games')||null; render(); });
+  DB.sub('cb_meta', v=>{ S.info=v.find(x=>x.id==='info'); S.paysum=v.find(x=>x.id==='paysum'); S.config=v.find(x=>x.id==='config'); S.games=v.find(x=>x.id==='games')||null; S.extras=v.find(x=>x.id==='extras')?.list||[]; render(); });
   if (S.me.org) DB.sub('cb_pay', v=>{ S.pay=Object.fromEntries(v.map(x=>[x.id,x])); render(); });
   addEventListener('hashchange', render);
   render();
@@ -299,8 +299,12 @@ const tmin = t => { const m=String(t||'').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i)
 const dates = () => [...S.dates].sort((a,b)=>a.date.localeCompare(b.date) || tmin(a.time)-tmin(b.time));
 const rounds = () => [...S.golf].sort((a,b)=>a.n-b.n);
 const guestsOf = p => (p.golfers||[]).length + (p.others||[]).length;
-const allGolfers = () => S.people.flatMap(p=>(p.golfers||[]).map(n=>({name:n, party:p})));
-const playsRound = (gf, r) => { const out=(r.out||[]); if (out.includes(gf.name)) return false; return (gf.party.nights||3) >= 5 ? true : r.n<=3; };
+const guestGolfers = () => S.people.flatMap(p=>(p.golfers||[]).map(n=>({name:n, party:p})));
+/* golfers who aren't on the guest list (not staying at the resort): organizers add them in Golf setup */
+const extraGolfers = () => (S.extras||[]).map(x=>({name:x.name, rounds:x.rounds||[1,2,3,4], extra:true, party:{id:'x-'+gkey(x.name), party:'Guest golfer'}}));
+const allGolfers = () => [...guestGolfers(), ...extraGolfers()];
+const inRound = (gf, n) => gf.rounds ? gf.rounds.includes(n) : ((gf.party.nights||3) >= 5 || n<=3);
+const playsRound = (gf, r) => !(r.out||[]).includes(gf.name) && inRound(gf, r.n);
 const isMe = name => S.me && name && S.me.name && name.toLowerCase().split(' ')[0]===S.me.name.toLowerCase().split(' ')[0] && name.toLowerCase().split(' ').slice(-1)[0]===S.me.name.toLowerCase().split(' ').slice(-1)[0];
 const ORG = () => !!S.me?.org;
 
@@ -365,7 +369,7 @@ V.pair = (rid) => {
   const r=S.golf.find(x=>x.id===rid); if (!r) return V.golf();
   const gs=allGolfers(), groups=S.edit?.id===rid ? S.edit.groups : (r.groups||[]).map(g=>[...g]);
   if (!S.edit || S.edit.id!==rid) S.edit={id:rid, groups, out:[...(r.out||[])]};
-  const E=S.edit, placed=new Set(E.groups.flat()), avail=gs.filter(g=>!E.out.includes(g.name) && ((g.party.nights||3)>=5 || r.n<=3)).map(g=>g.name);
+  const E=S.edit, placed=new Set(E.groups.flat()), avail=gs.filter(g=>!E.out.includes(g.name) && inRound(g, r.n)).map(g=>g.name);
   const waiting=avail.filter(n=>!placed.has(n));
   const opt=(cur)=>E.groups.map((_,i)=>`<option value="${i}" ${i===cur?'selected':''}>Group ${i+1}</option>`).join('')+'<option value="x">Remove</option>';
   return `<main><a href="#golf" class="small">← Golf</a><h1>Round ${r.n} pairings</h1><div class="small muted">${esc(r.course)} · ${fmt(r.date,{weekday:'short',month:'short',day:'numeric'})} · ${avail.length} golfers</div>
@@ -378,7 +382,7 @@ V.pair = (rid) => {
   <div class="tiny muted" style="margin-top:6px">${r.show?'Currently published.':'Currently hidden from guests.'}</div><div class="msg" id="pMsg" role="status"></div></section></main>`;
 };
 V.event = () => {
-  const rows=(S.info?.rows)||SEED.info.rows, tg=S.people.reduce((a,p)=>a+guestsOf(p),0), golfers=allGolfers().length;
+  const rows=(S.info?.rows)||SEED.info.rows, tg=S.people.reduce((a,p)=>a+guestsOf(p),0), golfers=guestGolfers().length;
   return `<main><h1>Event details</h1>
   <section class="card"><div class="tiny" style="letter-spacing:.16em;color:var(--gold)">SATURDAY, JANUARY 16</div><h2 style="margin:2px 0 2px">Black &amp; Gold Sneaker Ball</h2>
   <div class="small muted">Legends Ballroom &amp; Terrace · Formal with sneakers</div>
@@ -547,6 +551,9 @@ V.golfadmin = () => {
   if (!ORG()) return V.golf();
   const names=allGolfers().map(g=>g.name).sort((a,b)=>a.localeCompare(b)), g=G();
   return `<main>${golfNav('golfadmin')}<h1 style="margin-top:6px">Golf setup</h1>
+  <section class="card"><h2>Golfers not on the guest list</h2><div class="small muted">Locals, friends or anyone playing with us who isn't staying at the resort. They show up in pairings, scoring, handicaps and games, but not in rooms, guest counts or payments. Tick the rounds each one is playing.</div>
+  ${(S.extras||[]).map(x=>`<div class="li" style="grid-template-columns:1fr auto auto;gap:8px"><span>${esc(x.name)}</span><span class="row" style="gap:6px">${rounds().map(r=>`<label class="tiny"><input type="checkbox" style="width:auto" data-xr="${r.n}|${esc(x.name)}" ${(x.rounds||[1,2,3,4]).includes(r.n)?'checked':''}> R${r.n}</label>`).join('')}</span><button class="btn ghost sm" data-xdel="${esc(x.name)}">Remove</button></div>`).join('')||'<div class="small muted" style="margin-top:6px">None added yet.</div>'}
+  <div class="row" style="margin-top:8px"><input id="xName" placeholder="Golfer's name" maxlength="40" style="flex:1"><button class="btn sm" id="xAdd">Add golfer</button></div><div class="msg" id="xMsg"></div></section>
   <section class="card"><h2>Handicaps</h2><div class="small muted">Strokes = half the handicap, rounded up, max 9. Changes save as you go.</div>
   ${names.map(n=>`<div class="li" style="grid-template-columns:1fr 80px 64px"><span>${esc(n)}</span><input type="number" inputmode="decimal" step="0.1" min="0" max="54" value="${hcpOf(n)??''}" data-hcp="${esc(n)}" placeholder="hcp" style="padding:8px"><span class="small" style="text-align:right">${hcpOf(n)===null?'<span class="muted">—</span>':`<b>${strokesOf(n)}</b> str`}</span></div>`).join('')}</section>
   <section class="card"><h2>Games (per player, per round)</h2>
@@ -568,7 +575,7 @@ async function setHole(rid, n, hole, v){ const d=scoreDoc(rid,n)||{round:rid, na
   const id=rid+'__'+gkey(n), rec={round:rid, name:n, holes, v9:!!d.v9, v18:!!d.v18, by:S.me.name, at:new Date().toISOString()};
   const i=S.scores.findIndex(s=>s.id===id); if (i>=0) S.scores[i]={...rec,id}; else S.scores.push({...rec,id}); render(); await DB.set('cb_scores', id, rec); }
 document.addEventListener('click', async e=>{
-  const b=e.target.closest('[data-clr],[data-clrgo],[data-sgrp],[data-sgo],#sCancel,#sChange,[data-shole],[data-ssave],[data-sinc],[data-sdec],[data-sver],[data-sctp],[data-sctpclr],[data-csave]'); if (!b || !S.me) return; const ds=b.dataset;
+  const b=e.target.closest('[data-clr],[data-clrgo],[data-sgrp],[data-sgo],#sCancel,#sChange,[data-shole],[data-ssave],[data-sinc],[data-sdec],[data-sver],[data-sctp],[data-sctpclr],[data-csave],[data-xdel],#xAdd'); if (!b || !S.me) return; const ds=b.dataset;
   try{
     if (ds.clr){ const all=ds.clr==='all', r=S.golf.find(x=>x.id===ds.clr), sc=S.scores.filter(s=>all||s.round===ds.clr), ct=S.ctp.filter(x=>all||x.round===ds.clr);
       const what = all ? 'ALL rounds' : `Round ${r.n} (${esc(r.course)})`;
@@ -595,6 +602,13 @@ document.addEventListener('click', async e=>{
       if (!(v>0 && v<=par)){ m.className='msg err'; m.textContent=`${n} needs par or better on this hole to win closest to the pin.`; return; }
       await DB.set('cb_ctp', rid+'__'+hh, {round:rid, hole:+hh, name:n, by:S.me.name, at:new Date().toISOString()}); }
     else if (ds.sctpclr){ const [rid,hh]=ds.sctpclr.split('|'); if (confirm('Clear the closest-to-the-pin marker on this hole?')) await DB.del('cb_ctp', rid+'__'+hh); }
+    else if (b.id==='xAdd'){ const m=$('#xMsg'), name=$('#xName').value.trim().replace(/\s+/g,' ');
+      if (!name){ m.className='msg err'; m.textContent='Type a name first.'; return; }
+      if (allGolfers().some(g=>gkey(g.name)===gkey(name))){ m.className='msg err'; m.textContent=`${name} is already on the golf list. Add a last initial to tell them apart.`; return; }
+      await DB.set('cb_meta','extras',{list:[...(S.extras||[]), {name, rounds:rounds().map(r=>r.n)}]}); }
+    else if (ds.xdel){ const n=ds.xdel, has=S.scores.some(s=>s.name===n);
+      if (!confirm(`Remove ${n} from the golf list?${has?' Scores already entered for them stay on the leaderboard.':''} They'll also need to come out of any published pairings.`)) return;
+      await DB.set('cb_meta','extras',{list:(S.extras||[]).filter(x=>x.name!==n)}); }
     else if (ds.csave){ const id=ds.csave, nums=s=>s.split(/[ ,]+/).map(Number).filter(x=>x>0), pars=nums($('#cp_'+id).value), si=nums($('#cs_'+id).value), m=$('#cm_'+id);
       if (pars.length!==18 || si.length!==18 || new Set(si).size!==18){ m.className='msg err'; m.textContent='Need 18 pars and 18 different stroke-index numbers (1–18).'; return; }
       await DB.set('cb_courses', id, {pars, si, verified:true}); m.className='msg ok'; m.textContent='Card saved.'; }
@@ -603,6 +617,7 @@ document.addEventListener('click', async e=>{
 document.addEventListener('change', async e=>{ const t=e.target, ds=t.dataset||{}; if (!S.me) return;
   try{
     if (ds.spk){ const s=new Set(S.pick||myGroupFor(location.hash.split('/')[1]||curRound()?.id)||[]); if (t.checked){ if (s.size>=4){ t.checked=false; return; } s.add(ds.spk); } else s.delete(ds.spk); S.pick=[...s]; render(); }
+    else if (ds.xr){ const [k,n]=ds.xr.split('|'), rn=+k; await DB.set('cb_meta','extras',{list:(S.extras||[]).map(x=>x.name!==n?x:{...x, rounds:(t.checked?[...new Set([...(x.rounds||[]),rn])]:(x.rounds||[1,2,3,4]).filter(y=>y!==rn)).sort()})}); }
     else if (ds.hcp){ const v=t.value.trim(); await DB.set('cb_hcp', gkey(ds.hcp), {name:ds.hcp, hcp: v===''?null:+v, at:new Date().toISOString()}); }
     else if (ds.gamt){ await DB.set('cb_meta','games',{...G(), [ds.gamt]: +t.value||0}); }
     else if (ds.gin){ const [k,n]=ds.gin.split('|'), g=G(), out=new Set(g.out?.[k]||[]); t.checked?out.delete(n):out.add(n); await DB.set('cb_meta','games',{...g, out:{...(g.out||{}), [k]:[...out]}}); }
@@ -716,7 +731,7 @@ document.addEventListener('click', async e=>{
     else if (b.id==='iEdit') infoForm();
     else if (b.id==='iSave'){ const rows=$('#fInfo').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{ const i=l.indexOf(':'); return i>0?[l.slice(0,i).trim(), l.slice(i+1).trim()]:['',l]; }); await DB.set('cb_meta','info',{rows}); modal(''); }
     else if (ds.gen){ const r=S.golf.find(x=>x.id===S.edit.id), E=S.edit;
-      const names=allGolfers().filter(g=>!E.out.includes(g.name) && ((g.party.nights||3)>=5 || r.n<=3));
+      const names=allGolfers().filter(g=>!E.out.includes(g.name) && inRound(g, r.n));
       let units = ds.gen==='party' ? Object.values(names.reduce((m,g)=>((m[g.party.id]=m[g.party.id]||[]).push(g.name),m),{})) : names.map(g=>[g.name]);
       units = units.map(u=>[Math.random(),u]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
       const n=names.length, ng=Math.max(1,Math.ceil(n/4)), groups=Array.from({length:ng},()=>[]);
