@@ -495,7 +495,12 @@ V.score = (rid) => {
   const ce=S.ctp.find(x=>x.round===r.id && x.hole===hole);
   const checkPanel = (nine) => { const hs=nine===9?[1,2,3,4,5,6,7,8,9]:[10,11,12,13,14,15,16,17,18], k=nine===9?'v9':'v18';
     const ok=grp.every(n=>scoreDoc(r.id,n)?.[k]);
-    return `<section class="card"><h2>${nine===9?'Front 9':'Back 9'} — check against the card</h2>${grp.map(n=>{ const H=scoreDoc(r.id,n)?.holes||{}; const t=hs.reduce((a,h)=>a+(+H[h]||0),0); return `<div class="li"><span>${esc(n)}</span><b>${t}</b></div>`; }).join('')}
+    const cell='padding:6px 2px;text-align:center', parT=hs.reduce((a,h)=>a+c.pars[h-1],0);
+    const card = `<div style="overflow-x:auto"><table style="font-size:13px"><thead><tr><th style="padding:6px 4px">${nine===9?'Front':'Back'}</th>${hs.map(h=>`<th style="${cell}">${h}</th>`).join('')}<th style="${cell}">${nine===9?'Out':'In'}</th></tr></thead><tbody>
+      <tr class="muted"><td style="padding:6px 4px">Par</td>${hs.map(h=>`<td style="${cell}">${c.pars[h-1]}</td>`).join('')}<td style="${cell}">${parT}</td></tr>
+      ${grp.map(n=>{ const H=scoreDoc(r.id,n)?.holes||{}; const t=hs.reduce((a,h)=>a+(+H[h]||0),0);
+        return `<tr><td title="${esc(n)}" style="padding:6px 4px;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n)}</td>${hs.map(h=>{ const v=+H[h]||0, p=c.pars[h-1]; return `<td style="${cell};font-weight:700;color:${v?(v<p?'var(--good)':v>p?'var(--bad)':'var(--ink)'):'#6f685b'}">${v||'–'}</td>`; }).join('')}<td style="${cell};font-weight:700;color:var(--gold2)">${t}</td></tr>`; }).join('')}</tbody></table></div>`;
+    return `<section class="card"><h2>${nine===9?'Front 9':'Back 9'} — check against the card</h2><div class="tiny muted" style="margin-bottom:6px">Read each hole off the paper card and compare. Green = under par, red = over par.</div>${card}
     ${ok?'<div class="msg ok">✓ Matches the card</div>':`<button class="btn" style="margin-top:8px" data-sver="${r.id}|${k}">${nine===9?'Front 9 matches the card':'Scores match · finish round'}</button>`}</section>`; };
   return `<main>${golfNav('score')}${chips}
   <div class="row between" style="margin-top:6px"><div><h1 style="margin:0">Hole ${hole}</h1><div class="small muted">Par ${par} · Stroke hole ${si} · ${esc(c.name)}</div></div><button class="btn ghost sm" id="sChange">Change group</button></div>
