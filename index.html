@@ -469,7 +469,7 @@ function ctpFor(r){ const c=course(r), names=golfersIn(r).filter(n=>inGame(n,'ct
   const pot=G().ctp*names.length, each=won?pot/won:0; return {pot, players:names.length, holes, each, won}; }   // pot split only among par 3s that were won
 
 /* ---------- sub-navigation for the Golf tab ---------- */
-const golfNav = cur => `<div class="row" style="gap:6px">${[['golf','Tee times'],['score','Score'],['board','Leaderboard']].map(([h,l])=>`<a href="#${h}" class="btn ${cur===h?'':'ghost'} sm">${l}</a>`).join('')}${ORG()?`<a href="#golfadmin" class="btn ${cur==='golfadmin'?'':'ghost'} sm">Setup</a>`:''}</div>`;
+const golfNav = cur => `<div class="row" style="gap:6px">${[['golf','Tee times'],['score','Score'],['board','Leaderboard'],['payouts','Payouts']].map(([h,l])=>`<a href="#${h}" class="btn ${cur===h?'':'ghost'} sm">${l}</a>`).join('')}${ORG()?`<a href="#golfadmin" class="btn ${cur==='golfadmin'?'':'ghost'} sm">Setup</a>`:''}</div>`;
 const curRound = () => { const t=today(), rs=rounds(); return rs.find(r=>r.date===t) || rs.find(r=>r.date>t) || rs[rs.length-1]; };
 
 /* ---------- Score my group ---------- */
@@ -545,6 +545,50 @@ function overallHTML(){
   ${rows.map(x=>`<tr${isMe(x.n)?' style="background:#2a2412"':''}><td>${x.rank}</td><td>${esc(x.n)}</td>${x.per.map(L=>`<td style="text-align:right" class="muted">${L.thru?toParStr(L.netTP)+(L.thru<18?'*':''):'–'}</td>`).join('')}<td style="text-align:right;font-weight:700;color:var(--gold2)">${x.thru?toParStr(x.net):'–'}</td></tr>`).join('')}</tbody></table>
   <div class="tiny muted" style="margin-top:6px">* round in progress</div></section>`;
 }
+
+/* ---------- Payout summary: who won what, who paid in, and who pays whom ---------- */
+// Per round: each player's entry (skins + birdie pot + CTP amounts, for the games they're in) and winnings.
+// A game nobody won (no skins, no birdies, no CTP) is refunded, so it isn't counted as money paid in.
+function payoutsFor(r){
+  const sk=skinsFor(r), bd=birdiesFor(r), cp=ctpFor(r), g=G(), P={};
+  const row = n => (P[n]=P[n]||{n, skins:0, birdie:0, ctp:0, paidIn:0});
+  golfersIn(r).forEach(n=>{ const x=row(n);
+    if (sk.wins.length && inGame(n,'skins')) x.paidIn+=g.skins||0;
+    if (bd.list.length && inGame(n,'birdie')) x.paidIn+=g.birdie||0;
+    if (cp.won && inGame(n,'ctp')) x.paidIn+=g.ctp||0; });
+  sk.wins.forEach(w=>{ row(w.n).skins+=sk.each; });
+  bd.list.forEach(b=>{ row(b.n).birdie+=bd.each; });
+  cp.holes.forEach(x=>{ if (x.e) row(x.e.name).ctp+=cp.each; });
+  const refunded=(sk.wins.length?0:sk.pot)+(bd.list.length?0:bd.pot)+(cp.won?0:cp.pot);
+  return {P, refunded, started:S.scores.some(s=>s.round===r.id)};
+}
+const signedMoney = n => (n<-0.004?'-':n>0.004?'+':'')+money(Math.abs(n));
+function settleUp(rows){   // fewest-payments suggestion: biggest debtor pays biggest winner
+  const cr=rows.filter(x=>x.net>0.005).map(x=>({n:x.n,a:x.net})).sort((a,b)=>b.a-a.a), db=rows.filter(x=>x.net<-0.005).map(x=>({n:x.n,a:-x.net})).sort((a,b)=>b.a-a.a), out=[];
+  let i=0, j=0; while (i<db.length && j<cr.length){ const m=Math.min(db[i].a, cr[j].a); if (m>0.005) out.push({from:db[i].n, to:cr[j].n, amt:m}); db[i].a-=m; cr[j].a-=m; if (db[i].a<0.005) i++; if (cr[j].a<0.005) j++; }
+  return out;
+}
+V.payouts = (rid) => {
+  const rs=rounds(), overall = !rid || rid==='all', r = overall ? null : (S.golf.find(x=>x.id===rid) || curRound());
+  const chips = `<div class="row" style="gap:6px">${rs.map(x=>`<a href="#payouts/${x.id}" class="chip ${!overall&&x.id===r?.id?'gold':''}" style="text-decoration:none">R${x.n}</a>`).join('')}<a href="#payouts/all" class="chip ${overall?'gold':''}" style="text-decoration:none">All rounds</a></div>`;
+  const list = overall ? rs : (r?[r]:[]), T={}; let refunded=0, any=false;
+  list.forEach(x=>{ const o=payoutsFor(x); if (!o.started) return; any=true; refunded+=o.refunded;
+    Object.values(o.P).forEach(p=>{ const t=(T[p.n]=T[p.n]||{n:p.n, skins:0, birdie:0, ctp:0, paidIn:0}); t.skins+=p.skins; t.birdie+=p.birdie; t.ctp+=p.ctp; t.paidIn+=p.paidIn; }); });
+  const rows=Object.values(T).map(t=>({...t, won:t.skins+t.birdie+t.ctp, net:t.skins+t.birdie+t.ctp-t.paidIn})).filter(t=>t.paidIn||t.won).sort((a,b)=>b.net-a.net || a.n.localeCompare(b.n));
+  const g=G(), noAmts=!g.skins && !g.birdie && !g.ctp, pays=settleUp(rows);
+  const tot=k=>rows.reduce((a,x)=>a+x[k],0);
+  return `<main>${golfNav('payouts')}${chips}<h1 style="margin-top:6px">Payouts${overall?' · all rounds':r?` · Round ${r.n}`:''}</h1>
+  <div class="small muted">Skins, birdie pot and closest to the pin. Net = winnings minus what each player put in.</div>
+  ${noAmts?'<section class="card"><div class="small" style="color:var(--bad)">Game amounts aren\'t set yet'+(ORG()?' — set them under Setup → Games.':'. An organizer needs to set them in Setup.')+'</div></section>':''}
+  ${!any?'<section class="card"><div class="muted">No scores yet for '+(overall?'any round':'this round')+'. Payouts show up once scoring starts.</div></section>':`
+  <section class="card" style="padding:8px 10px"><table><thead><tr><th>Player</th><th style="text-align:right">Skins</th><th style="text-align:right">Birdie</th><th style="text-align:right">CTP</th><th style="text-align:right">In</th><th style="text-align:right">Net</th></tr></thead><tbody>
+  ${rows.map(x=>`<tr${isMe(x.n)?' style="background:#2a2412"':''}><td>${esc(x.n)}</td><td style="text-align:right" class="muted">${x.skins?money(x.skins):'–'}</td><td style="text-align:right" class="muted">${x.birdie?money(x.birdie):'–'}</td><td style="text-align:right" class="muted">${x.ctp?money(x.ctp):'–'}</td><td style="text-align:right" class="muted">${x.paidIn?money(x.paidIn):'–'}</td><td style="text-align:right;font-weight:700;color:${x.net>0.004?'var(--good)':x.net<-0.004?'var(--bad)':'var(--muted)'}">${signedMoney(x.net)}</td></tr>`).join('')}
+  <tr style="font-weight:700"><td>Total</td><td style="text-align:right">${money(tot('skins'))}</td><td style="text-align:right">${money(tot('birdie'))}</td><td style="text-align:right">${money(tot('ctp'))}</td><td style="text-align:right">${money(tot('paidIn'))}</td><td style="text-align:right">${signedMoney(tot('net'))}</td></tr></tbody></table>
+  ${refunded>0.004?`<div class="tiny muted" style="margin-top:6px">${money(refunded)} of pots had no winner (no outright skin, birdie or CTP) and is refunded, so it isn't counted as paid in.</div>`:''}
+  <div class="tiny muted" style="margin-top:6px">Rounds with no scores yet are left out. Payouts update live as scores come in.</div></section>
+  <section class="card"><h2>Settle up</h2>${pays.length?pays.map(p=>`<div class="li"><span>${esc(p.from)} <span class="muted">pays</span> ${esc(p.to)}</span><b>${money(p.amt)}</b></div>`).join('')+'<div class="tiny muted" style="margin-top:6px">Fewest payments that square everyone up. Amounts are rounded to the cent.</div>':'<div class="small muted">Nobody owes anything yet.</div>'}</section>`}
+  </main>`;
+};
 
 /* ---------- Golf setup (organizers): handicaps, game amounts, course cards ---------- */
 V.golfadmin = () => {
@@ -631,7 +675,7 @@ function render(){
   const [r,arg] = (location.hash.slice(1)||'home').split('/'); S.route = V[r] ? r : 'home';
   const focus=document.activeElement, fid=focus?.id, val=focus?.value, sel=[focus?.selectionStart,focus?.selectionEnd];
   const keep={}; document.querySelectorAll('input[id^="c_"],#pcNew,#orgEmail,#orgName').forEach(i=>keep[i.id]=i.value);
-  const tab = (h,ic,l) => `<a href="#${h}" class="${S.route===h||(h==='golf'&&['pair','score','board','golfadmin'].includes(S.route))||(h==='updates'&&S.route==='dates')?'on':''}"><b>${ic}</b>${l}</a>`;
+  const tab = (h,ic,l) => `<a href="#${h}" class="${S.route===h||(h==='golf'&&['pair','score','board','payouts','golfadmin'].includes(S.route))||(h==='updates'&&S.route==='dates')?'on':''}"><b>${ic}</b>${l}</a>`;
   $('#app').innerHTML = V[S.route](arg) + `<nav class="tabs">${tab('home','⌂','Home')}${tab('updates','📣','Updates')}${tab('golf','⛳','Golf')}${tab('event','🎉','Event')}${tab('photos','📷','Photos')}</nav>`;
   Object.entries(keep).forEach(([k,v])=>{ const el=document.getElementById(k); if (el) el.value=v; });
   if (fid){ const el=document.getElementById(fid); if (el){ el.focus(); try{ el.setSelectionRange(...sel); }catch(e){} } }
