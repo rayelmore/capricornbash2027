@@ -45,7 +45,7 @@ nav.tabs a{flex:1;text-align:center;color:var(--muted);text-decoration:none;font
 .full{max-width:100%;max-height:75vh;display:block;margin:0 auto;border-radius:8px}
 .msg{font-size:14px;margin-top:8px}.msg.err{color:var(--bad)}.msg.ok{color:var(--good)}
 .orgbar{background:#2a2412;border:1px solid #4a3f22;border-radius:10px;padding:8px 12px;font-size:13px}
-table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:7px 4px;border-top:1px solid var(--line);text-align:left}th{color:var(--muted);font-weight:600;border-top:0}
+table{width:100%;border-collapse:collapse;font-size:14px}.tablewrap{overflow-x:auto}td.num,th.num{text-align:center}td,th{padding:7px 4px;border-top:1px solid var(--line);text-align:left}th{color:var(--muted);font-weight:600;border-top:0}
 .sr{position:absolute;left:-9999px}
 </style>
 </head>
@@ -245,7 +245,7 @@ function start(){
   DB.sub('cb_ctp', v=>{ S.ctp=v; render(); });
   DB.sub('cb_hcp', v=>{ S.hcp=Object.fromEntries(v.map(x=>[x.id,x])); render(); });
   DB.sub('cb_courses', v=>{ S.courses=Object.fromEntries(v.map(x=>[x.id,x])); render(); });
-  DB.sub('cb_meta', v=>{ S.info=v.find(x=>x.id==='info'); S.paysum=v.find(x=>x.id==='paysum'); S.config=v.find(x=>x.id==='config'); S.games=v.find(x=>x.id==='games')||null; S.extras=v.find(x=>x.id==='extras')?.list||[]; render(); });
+  DB.sub('cb_meta', v=>{ S.info=v.find(x=>x.id==='info'); S.paysum=v.find(x=>x.id==='paysum'); S.config=v.find(x=>x.id==='config'); S.games=v.find(x=>x.id==='games')||null; S.extras=v.find(x=>x.id==='extras')?.list||[]; S.golfdays=v.find(x=>x.id==='golfdays')?.map||{}; render(); });
   if (S.me.org) DB.sub('cb_pay', v=>{ S.pay=Object.fromEntries(v.map(x=>[x.id,x])); render(); });
   addEventListener('hashchange', render);
   render();
@@ -303,7 +303,10 @@ const guestGolfers = () => S.people.flatMap(p=>(p.golfers||[]).map(n=>({name:n, 
 /* golfers who aren't on the guest list (not staying at the resort): organizers add them in Golf setup */
 const extraGolfers = () => (S.extras||[]).map(x=>({name:x.name, rounds:x.rounds||[1,2,3,4], extra:true, party:{id:'x-'+gkey(x.name), party:'Guest golfer'}}));
 const allGolfers = () => [...guestGolfers(), ...extraGolfers()];
-const inRound = (gf, n) => gf.rounds ? gf.rounds.includes(n) : ((gf.party.nights||3) >= 5 || n<=3);
+const dayPick = gf => (S.golfdays||{})[gkey(gf.name)];   // organizer's choice of days for a guest golfer, if set
+const defaultRounds = gf => gf.rounds || rounds().map(r=>r.n).filter(n => (gf.party.nights||3) >= 5 || n<=3);
+const roundsOf = gf => (!gf.extra && Array.isArray(dayPick(gf))) ? dayPick(gf) : defaultRounds(gf);
+const inRound = (gf, n) => roundsOf(gf).includes(n);
 const playsRound = (gf, r) => !(r.out||[]).includes(gf.name) && inRound(gf, r.n);
 const isMe = name => S.me && name && S.me.name && name.toLowerCase().split(' ')[0]===S.me.name.toLowerCase().split(' ')[0] && name.toLowerCase().split(' ').slice(-1)[0]===S.me.name.toLowerCase().split(' ').slice(-1)[0];
 const ORG = () => !!S.me?.org;
@@ -545,7 +548,7 @@ function overallHTML(){
   const rows=[...names].map(n=>{ const L=rs.map(r=>lineFor(r,n)); return {n, thru:L.reduce((a,x)=>a+x.thru,0), net:L.reduce((a,x)=>a+x.netTP,0), gross:L.reduce((a,x)=>a+x.gross,0), done:L.filter(x=>x.thru===18).length, per:L}; })
     .sort((a,b)=>(a.thru?a.net:999)-(b.thru?b.net:999) || b.thru-a.thru);
   let rank=0, prev=null; rows.forEach((x,i)=>{ const k=x.thru?x.net:null; if (k!==prev){ rank=i+1; prev=k; } x.rank=k===null?'':rank; });
-  return `<h1 style="margin-top:6px">Overall · low net</h1><div class="small muted">Rounds 1–3 (the rounds everyone plays) · net to par</div>
+  return `<h1 style="margin-top:6px">Overall · low net</h1><div class="small muted">Rounds 1–3 · net to par</div>
   <section class="card" style="padding:8px 10px"><table><thead><tr><th>#</th><th>Player</th>${rs.map(r=>`<th style="text-align:right">R${r.n}</th>`).join('')}<th style="text-align:right">Net</th></tr></thead><tbody>
   ${rows.map(x=>`<tr${isMe(x.n)?' style="background:#2a2412"':''}><td>${x.rank}</td><td>${esc(x.n)}</td>${x.per.map(L=>`<td style="text-align:right" class="muted">${L.thru?toParStr(L.netTP)+(L.thru<18?'*':''):'–'}</td>`).join('')}<td style="text-align:right;font-weight:700;color:var(--gold2)">${x.thru?toParStr(x.net):'–'}</td></tr>`).join('')}</tbody></table>
   <div class="tiny muted" style="margin-top:6px">* round in progress</div></section>`;
@@ -600,8 +603,16 @@ V.golfadmin = () => {
   if (!ORG()) return V.golf();
   const names=allGolfers().map(g=>g.name).sort((a,b)=>a.localeCompare(b)), g=G();
   return `<main>${golfNav('golfadmin')}<h1 style="margin-top:6px">Golf setup</h1>
-  <section class="card"><h2>Golfers not on the guest list</h2><div class="small muted">Locals, friends or anyone playing with us who isn't staying at the resort. They show up in pairings, scoring, handicaps and games, but not in rooms, guest counts or payments. Tick the rounds each one is playing.</div>
-  ${(S.extras||[]).map(x=>`<div class="li" style="grid-template-columns:1fr auto auto;gap:8px"><span>${esc(x.name)}</span><span class="row" style="gap:6px">${rounds().map(r=>`<label class="tiny"><input type="checkbox" style="width:auto" data-xr="${r.n}|${esc(x.name)}" ${(x.rounds||[1,2,3,4]).includes(r.n)?'checked':''}> R${r.n}</label>`).join('')}</span><button class="btn ghost sm" data-xdel="${esc(x.name)}">Remove</button></div>`).join('')||'<div class="small muted" style="margin-top:6px">None added yet.</div>'}
+  ${(()=>{ const rs=rounds(), gs=allGolfers().sort((a,b)=>a.name.localeCompare(b.name));
+    const day = r => fmt(r.date,{weekday:'short'}), cap = r => { let n=0; for (let t=r.first; t<=r.last; t=addMin(t,r.gap||8)) n++; return n*4; };
+    const cnt = r => gs.filter(g=>playsRound(g,r)).length;
+    return `<section class="card" id="daysCard"><h2>Who's playing each day</h2><div class="small muted">Tick the days each golfer is playing. Changes save as you go and flow into pairings, scoring and games.</div>
+    <div class="tablewrap"><table class="days"><thead><tr><th>Golfer</th>${rs.map(r=>`<th class="num">${day(r)}<div class="tiny" style="color:${cnt(r)>cap(r)?'var(--bad)':'var(--muted)'}">R${r.n} · ${cnt(r)}/${cap(r)}</div></th>`).join('')}</tr></thead><tbody>
+    ${gs.map(g=>`<tr><td>${esc(g.name)}${g.extra?' <span class="tiny muted">(not staying)</span>':`<div class="tiny muted">${esc(g.party.party||'')}${g.party.nights?` · ${g.party.nights} nights`:''}</div>`}</td>${rs.map(r=>`<td class="num"><input type="checkbox" style="width:22px;height:22px;accent-color:var(--gold)" aria-label="${esc(g.name)} plays ${day(r)}" data-gday="${r.n}|${esc(g.name)}|${g.extra?1:0}" ${inRound(g,r.n)?'checked':''}></td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>
+    <div class="tiny muted" style="margin-top:6px">Numbers under each day: golfers playing / spots (tee times × 4). A golfer taken out of one round on its Pairings page is also left out there.</div></section>`; })()}
+  <section class="card"><h2>Golfers not on the guest list</h2><div class="small muted">Locals, friends or anyone playing with us who isn't staying at the resort. They show up in pairings, scoring, handicaps and games, but not in rooms, guest counts or payments. Pick their days above.</div>
+  ${(S.extras||[]).map(x=>`<div class="li" style="grid-template-columns:1fr auto auto;gap:8px"><span>${esc(x.name)}</span><span class="tiny muted">${(x.rounds||[1,2,3,4]).map(n=>'R'+n).join(' ')}</span><button class="btn ghost sm" data-xdel="${esc(x.name)}">Remove</button></div>`).join('')||'<div class="small muted" style="margin-top:6px">None added yet.</div>'}
   <div class="row" style="margin-top:8px"><input id="xName" placeholder="Golfer's name" maxlength="40" style="flex:1"><button class="btn sm" id="xAdd">Add golfer</button></div><div class="msg" id="xMsg"></div></section>
   <section class="card"><h2>Handicaps</h2><div class="small muted">Strokes = half the handicap, rounded up, max 9. Changes save as you go.</div>
   ${names.map(n=>`<div class="li" style="grid-template-columns:1fr 80px 64px"><span>${esc(n)}</span><input type="number" inputmode="decimal" step="0.1" min="0" max="54" value="${hcpOf(n)??''}" data-hcp="${esc(n)}" placeholder="hcp" style="padding:8px"><span class="small" style="text-align:right">${hcpOf(n)===null?'<span class="muted">—</span>':`<b>${strokesOf(n)}</b> str`}</span></div>`).join('')}</section>
@@ -667,6 +678,10 @@ document.addEventListener('change', async e=>{ const t=e.target, ds=t.dataset||{
   try{
     if (ds.spk){ const s=new Set(S.pick||myGroupFor(location.hash.split('/')[1]||curRound()?.id)||[]); if (t.checked){ if (s.size>=4){ t.checked=false; return; } s.add(ds.spk); } else s.delete(ds.spk); S.pick=[...s]; render(); }
     else if (ds.xr){ const [k,n]=ds.xr.split('|'), rn=+k; await DB.set('cb_meta','extras',{list:(S.extras||[]).map(x=>x.name!==n?x:{...x, rounds:(t.checked?[...new Set([...(x.rounds||[]),rn])]:(x.rounds||[1,2,3,4]).filter(y=>y!==rn)).sort()})}); }
+    else if (ds.gday){ const [k,n,isX]=ds.gday.split('|'), rn=+k;
+      if (isX==='1'){ await DB.set('cb_meta','extras',{list:(S.extras||[]).map(x=>x.name!==n?x:{...x, rounds:(t.checked?[...new Set([...(x.rounds||[1,2,3,4]),rn])]:(x.rounds||[1,2,3,4]).filter(y=>y!==rn)).sort()})}); }
+      else { const gf=allGolfers().find(g=>g.name===n && !g.extra); const cur=new Set(gf?roundsOf(gf):[]); t.checked?cur.add(rn):cur.delete(rn);
+        await DB.set('cb_meta','golfdays',{map:{...(S.golfdays||{}), [gkey(n)]:[...cur].sort()}}); } }
     else if (ds.hcp){ const v=t.value.trim(); await DB.set('cb_hcp', gkey(ds.hcp), {name:ds.hcp, hcp: v===''?null:+v, at:new Date().toISOString()}); }
     else if (ds.gamt){ await DB.set('cb_meta','games',{...G(), [ds.gamt]: +t.value||0}); }
     else if (ds.gin){ const [k,n]=ds.gin.split('|'), g=G(), out=new Set(g.out?.[k]||[]); t.checked?out.delete(n):out.add(n); await DB.set('cb_meta','games',{...g, out:{...(g.out||{}), [k]:[...out]}}); }
