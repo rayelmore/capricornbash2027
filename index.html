@@ -445,7 +445,7 @@ V.admin = () => {
 // Strokes: half the handicap, rounded up, never more than 9 (e.g. 7 → 4, 12 → 6, 20 → 9).
 // Net skins and net leaderboard use strokes on the hardest holes (by stroke index). Birdie pot = true (gross) birdies.
 const COURSES = {
-  'country-club-of-mount-dora': { name:'Country Club of Mount Dora', pars:[4,5,4,3,4,3,5,3,5, 4,4,3,5,4,5,4,3,4], si:[1,3,5,17,13,15,7,9,11, 6,16,18,14,2,12,4,10,8], verified:false },
+  'country-club-of-mount-dora': { name:'Country Club of Mount Dora', pars:[4,5,4,3,4,3,5,3,5, 4,4,3,5,4,5,4,3,4], si:[1,3,5,17,13,15,7,9,11, 6,16,18,14,2,12,4,10,8], siRed:[7,3,1,17,11,15,9,13,5, 2,10,18,6,16,8,4,12,14], verified:true },   // si = men's (green), siRed = women's (red, BlueGolf: 4,925 yds, 70.4/130)
   'el-campeon':  { name:'El Campeón',  pars:[5,3,4,4,4,4,4,3,4, 5,4,3,4,5,3,4,5,4], si:[3,13,11,1,9,7,5,15,17, 16,6,14,10,2,18,12,4,8], verified:true },
   'las-colinas': { name:'Las Colinas', pars:[4,3,4,4,5,3,4,4,4, 4,3,4,5,4,3,4,4,5], si:[14,16,2,6,10,18,12,4,8, 13,15,3,7,1,11,17,9,5], verified:false }
 };
@@ -454,7 +454,9 @@ const cid = name => gkey(String(name||'').normalize('NFD').replace(/[̀-ͯ]/g,''
 const course = r => { const id=cid(r?.course), base=COURSES[id]||{name:r?.course||'', pars:Array(18).fill(4), si:Array.from({length:18},(_,i)=>i+1)}; const o=S.courses?.[id]; return {...base, ...(o||{}), id}; };
 const hcpOf = n => { const v=S.hcp?.[gkey(n)]?.hcp; return v===undefined||v===null||v==='' ? null : +v; };
 const strokesOf = n => { const h=hcpOf(n); return h===null ? 0 : Math.min(9, Math.ceil(Math.max(0,h)/2)); };
-const strokeOn = (n, hole, c) => strokesOf(n) >= c.si[hole-1] ? 1 : 0;   // max 9 strokes, so at most 1 per hole
+const redOf = n => S.hcp?.[gkey(n)]?.red === true;   // plays the women's (red) tees
+const siFor = (n, c) => (redOf(n) && Array.isArray(c.siRed) && c.siRed.length===18) ? c.siRed : c.si;
+const strokeOn = (n, hole, c) => strokesOf(n) >= siFor(n,c)[hole-1] ? 1 : 0;   // max 9 strokes, so at most 1 per hole
 const scoreDoc = (rid, n) => S.scores.find(s=>s.round===rid && s.name===n);
 const G = () => ({ skins:0, ctp:0, birdie:0, out:{}, ...(S.games||{}) });
 const inGame = (n, g) => !((G().out?.[g])||[]).includes(n);
@@ -504,7 +506,7 @@ V.score = (rid) => {
   }
   const hk='cbhole-'+r.id; let hole=+(S[hk]||sessionStorage.getItem(hk)||0);
   if (!hole){ hole=1; for (let h=1; h<=18; h++){ if (grp.every(n=>+(scoreDoc(r.id,n)?.holes||{})[h]>0)) hole=Math.min(18,h+1); else break; } }
-  const par=c.pars[hole-1], si=c.si[hole-1], done=h=>grp.every(n=>+(scoreDoc(r.id,n)?.holes||{})[h]>0);
+  const par=c.pars[hole-1], si=(c.siRed && grp.some(redOf)) ? `${c.si[hole-1]} (red tees ${c.siRed[hole-1]})` : c.si[hole-1], done=h=>grp.every(n=>+(scoreDoc(r.id,n)?.holes||{})[h]>0);
   const ce=S.ctp.find(x=>x.round===r.id && x.hole===hole);
   const checkPanel = (nine) => { const hs=nine===9?[1,2,3,4,5,6,7,8,9]:[10,11,12,13,14,15,16,17,18], k=nine===9?'v9':'v18';
     const ok=grp.every(n=>scoreDoc(r.id,n)?.[k]);
@@ -625,14 +627,15 @@ V.golfadmin = () => {
   ${(S.extras||[]).map(x=>`<div class="li" style="grid-template-columns:1fr auto auto;gap:8px"><span>${esc(x.name)}</span><span class="tiny muted">${(x.rounds||[1,2,3,4]).map(n=>'R'+n).join(' ')}</span><button class="btn ghost sm" data-xdel="${esc(x.name)}">Remove</button></div>`).join('')||'<div class="small muted" style="margin-top:6px">None added yet.</div>'}
   <div class="row" style="margin-top:8px"><input id="xName" placeholder="Golfer's name" maxlength="40" style="flex:1"><button class="btn sm" id="xAdd">Add golfer</button></div><div class="msg" id="xMsg"></div></section>
   <section class="card"><h2>Handicaps</h2><div class="small muted">Strokes = half the handicap, rounded up, max 9. Changes save as you go.</div>
-  ${names.map(n=>`<div class="li" style="grid-template-columns:1fr 80px 64px"><span>${esc(n)}</span><input type="number" inputmode="decimal" step="0.1" min="0" max="54" value="${hcpOf(n)??''}" data-hcp="${esc(n)}" placeholder="hcp" style="padding:8px"><span class="small" style="text-align:right">${hcpOf(n)===null?'<span class="muted">—</span>':`<b>${strokesOf(n)}</b> str`}</span></div>`).join('')}</section>
+  ${names.map(n=>`<div class="li" style="grid-template-columns:1fr auto 80px 64px"><span>${esc(n)}</span><label class="tiny" title="Women's tees"><input type="checkbox" style="width:auto;accent-color:var(--gold)" data-red="${esc(n)}" ${redOf(n)?'checked':''}> Red tees</label><input type="number" inputmode="decimal" step="0.1" min="0" max="54" value="${hcpOf(n)??''}" data-hcp="${esc(n)}" placeholder="hcp" style="padding:8px"><span class="small" style="text-align:right">${hcpOf(n)===null?'<span class="muted">—</span>':`<b>${strokesOf(n)}</b> str`}</span></div>`).join('')}</section>
   <section class="card"><h2>Games (per player, per round)</h2>
   ${[['skins','Skins (net)'],['birdie','Birdie pot (true birdies)'],['ctp','Closest to the pin']].map(([k,l])=>`<div class="li" style="grid-template-columns:1fr 90px"><span>${l}</span><input type="number" inputmode="decimal" min="0" step="1" value="${g[k]||''}" data-gamt="${k}" placeholder="$" style="padding:8px"></div>`).join('')}
   <details style="margin-top:8px"><summary class="small" style="color:var(--gold2)">Who's in each game (everyone by default)</summary>
   ${names.map(n=>`<div class="li" style="grid-template-columns:1fr auto auto auto;gap:10px"><span class="small">${esc(n)}</span>${['skins','birdie','ctp'].map(k=>`<label class="tiny"><input type="checkbox" style="width:auto" data-gin="${k}|${esc(n)}" ${inGame(n,k)?'checked':''}> ${k==='birdie'?'Birdie':k==='ctp'?'CTP':'Skins'}</label>`).join('')}</div>`).join('')}</details></section>
   ${[...new Set(rounds().map(r=>cid(r.course)))].filter(id=>COURSES[id]).map(id=>{ const c={...COURSES[id], ...(S.courses?.[id]||{})}; return `<section class="card"><h2>${esc(c.name)} card</h2>${!c.verified?'<div class="small" style="color:var(--bad)">Please check against the real scorecard — online sources disagree for this course.</div>':''}
     <label class="f" for="cp_${id}">Pars, holes 1–18 (comma separated)</label><input id="cp_${id}" value="${c.pars.join(',')}">
-    <label class="f" for="cs_${id}">Stroke index (handicap) holes 1–18</label><input id="cs_${id}" value="${c.si.join(',')}">
+    <label class="f" for="cs_${id}">Men's stroke index (green tees), holes 1–18</label><input id="cs_${id}" value="${c.si.join(',')}">
+    <label class="f" for="cr_${id}">Women's stroke index (red tees), holes 1–18 <span class="tiny muted">(leave blank if the same)</span></label><input id="cr_${id}" value="${(c.siRed||[]).join(',')}">
     <div class="row" style="margin-top:8px"><button class="btn sm" data-csave="${id}">Save card</button><span class="small muted">Par ${c.pars.reduce((a,b)=>a+b,0)}</span></div><div class="msg" id="cm_${id}"></div></section>`; }).join('')}
   <section class="card"><h2>Clear scores</h2><div class="small muted">Use after a practice round, or to start a round over. Deletes scores and closest-to-the-pin markers. Handicaps, pairings and game amounts are kept.</div>
   <div class="row" style="margin-top:8px">${rounds().map(r=>{ const n=S.scores.filter(s=>s.round===r.id).length; return `<button class="btn danger sm" data-clr="${r.id}" ${n?'':'disabled'}>Round ${r.n}${n?` (${n})`:''}</button>`; }).join('')}
@@ -681,7 +684,8 @@ document.addEventListener('click', async e=>{
       await DB.set('cb_meta','extras',{list:(S.extras||[]).filter(x=>x.name!==n)}); }
     else if (ds.csave){ const id=ds.csave, nums=s=>s.split(/[ ,]+/).map(Number).filter(x=>x>0), pars=nums($('#cp_'+id).value), si=nums($('#cs_'+id).value), m=$('#cm_'+id);
       if (pars.length!==18 || si.length!==18 || new Set(si).size!==18){ m.className='msg err'; m.textContent='Need 18 pars and 18 different stroke-index numbers (1–18).'; return; }
-      await DB.set('cb_courses', id, {pars, si, verified:true}); m.className='msg ok'; m.textContent='Card saved.'; }
+      const siRed=nums($('#cr_'+id)?.value||''); if (siRed.length && (siRed.length!==18 || new Set(siRed).size!==18)){ m.className='msg err'; m.textContent='Red-tee stroke index needs 18 different numbers (1–18), or leave it blank.'; return; }
+      await DB.set('cb_courses', id, {pars, si, siRed: siRed.length?siRed:null, verified:true}); m.className='msg ok'; m.textContent='Card saved.'; }
   }catch(err){ console.error(err); alertMsg('That didn\'t save. Check your connection and try again.'); }
 });
 document.addEventListener('change', async e=>{ const t=e.target, ds=t.dataset||{}; if (!S.me) return;
@@ -692,7 +696,8 @@ document.addEventListener('change', async e=>{ const t=e.target, ds=t.dataset||{
       if (isX==='1'){ await DB.set('cb_meta','extras',{list:(S.extras||[]).map(x=>x.name!==n?x:{...x, rounds:(t.checked?[...new Set([...(x.rounds||[1,2,3,4]),rn])]:(x.rounds||[1,2,3,4]).filter(y=>y!==rn)).sort()})}); }
       else { const gf=allGolfers().find(g=>g.name===n && !g.extra); const cur=new Set(gf?roundsOf(gf):[]); t.checked?cur.add(rn):cur.delete(rn);
         await DB.set('cb_meta','golfdays',{map:{...(S.golfdays||{}), [gkey(n)]:[...cur].sort()}}); } }
-    else if (ds.hcp){ const v=t.value.trim(); await DB.set('cb_hcp', gkey(ds.hcp), {name:ds.hcp, hcp: v===''?null:+v, at:new Date().toISOString()}); }
+    else if (ds.hcp){ const v=t.value.trim(); await DB.set('cb_hcp', gkey(ds.hcp), {name:ds.hcp, hcp: v===''?null:+v, red: redOf(ds.hcp), at:new Date().toISOString()}); }
+    else if (ds.red){ await DB.set('cb_hcp', gkey(ds.red), {name:ds.red, hcp: hcpOf(ds.red), red: t.checked, at:new Date().toISOString()}); }
     else if (ds.gamt){ await DB.set('cb_meta','games',{...G(), [ds.gamt]: +t.value||0}); }
     else if (ds.gin){ const [k,n]=ds.gin.split('|'), g=G(), out=new Set(g.out?.[k]||[]); t.checked?out.delete(n):out.add(n); await DB.set('cb_meta','games',{...g, out:{...(g.out||{}), [k]:[...out]}}); }
   }catch(err){ console.error(err); alertMsg('That didn\'t save. Check your connection and try again.'); }
