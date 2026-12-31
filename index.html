@@ -445,7 +445,7 @@ V.admin = () => {
 // Strokes: half the handicap, rounded up, never more than 9 (e.g. 7 → 4, 12 → 6, 20 → 9).
 // Net skins and net leaderboard use strokes on the hardest holes (by stroke index). Birdie pot = true (gross) birdies.
 const COURSES = {
-  'country-club-of-mount-dora': { name:'Country Club of Mount Dora', pars:[4,5,4,3,4,3,5,3,5, 4,4,3,5,4,5,4,3,4], si:[1,3,5,17,13,15,7,9,11, 6,16,18,14,2,12,4,10,8], siRed:[9,3,5,15,11,17,7,13,1, 2,12,18,6,14,4,8,16,10], verified:false },   // si = men's (green), siRed = women's (red)
+  'country-club-of-mount-dora': { name:'Country Club of Mount Dora', pars:[4,5,4,3,4,3,5,3,5, 4,4,3,5,4,5,4,3,4], si:[1,3,5,17,13,15,7,9,11, 6,16,18,14,2,12,4,10,8], siRed:[7,3,1,17,11,15,9,13,5, 2,10,18,6,16,8,4,12,14], verified:false },   // si = men's (green), siRed = women's (red, BlueGolf: 4,925 yds, 70.4/130)
   'el-campeon':  { name:'El Campeón',  pars:[5,3,4,4,4,4,4,3,4, 5,4,3,4,5,3,4,5,4], si:[3,13,11,1,9,7,5,15,17, 16,6,14,10,2,18,12,4,8], verified:true },
   'las-colinas': { name:'Las Colinas', pars:[4,3,4,4,5,3,4,4,4, 4,3,4,5,4,3,4,4,5], si:[14,16,2,6,10,18,12,4,8, 13,15,3,7,1,11,17,9,5], verified:false }
 };
