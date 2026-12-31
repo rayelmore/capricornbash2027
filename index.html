@@ -81,18 +81,18 @@ const SEED = {
     {date:'2026-11-15', title:'Buffet & bar payment due — $121.83 per guest', note:'Zelle to Kelleye Elmore (see Event details). No exceptions.', due:true},
     {date:'2026-12-15', title:'Room deposit due — $189', note:'Call Mission Resort at 800-874-9053, reference "Capricorn Birthday Bash". No exceptions.', due:true},
     {date:'2027-01-14', title:'Capricorn Bash begins', note:'5-night guests arrive.'},
-    {date:'2027-01-15', time:'12:36 PM', title:'Round 1 — El Campeón', note:'Tee times 12:36–1:08 PM.'},
-    {date:'2027-01-16', time:'10:09 AM', title:'Round 2 — Las Colinas', note:'Tee times 10:09–10:41 AM.'},
+    {date:'2027-01-15', time:'12:36 PM', title:'Round 1 — Country Club of Mount Dora', note:'Tee times 12:36–1:08 PM.'},
+    {date:'2027-01-16', time:'10:09 AM', title:'Round 2 — Country Club of Mount Dora', note:'Tee times 10:09–10:41 AM.'},
     {date:'2027-01-16', time:'6:30 PM', title:'Black & Gold Sneaker Ball', note:'Legends Ballroom & Terrace. Cocktail hour 6:30, dinner 7:15, cake 8:30, dancing 9:00. Formal with sneakers.'},
-    {date:'2027-01-17', time:'10:12 AM', title:'Round 3 — El Campeón', note:'Tee times 10:12–10:44 AM.'},
-    {date:'2027-01-18', time:'10:09 AM', title:'Round 4 — Las Colinas', note:'Tee times 10:09–10:41 AM (5-night guests).'},
+    {date:'2027-01-17', time:'10:12 AM', title:'Round 3 — Country Club of Mount Dora', note:'Tee times 10:12–10:44 AM.'},
+    {date:'2027-01-18', time:'10:09 AM', title:'Round 4 — Country Club of Mount Dora', note:'Tee times 10:09–10:41 AM (5-night guests).'},
     {date:'2027-01-19', title:'Capricorn Bash ends', note:'Safe travels, family!'}
   ],
   golf: [
-    {id:'r1', n:1, date:'2027-01-15', course:'El Campeón', first:'12:36', last:'13:08', gap:8, groups:[], show:false},
-    {id:'r2', n:2, date:'2027-01-16', course:'Las Colinas', first:'10:09', last:'10:41', gap:8, groups:[], show:false},
-    {id:'r3', n:3, date:'2027-01-17', course:'El Campeón', first:'10:12', last:'10:44', gap:8, groups:[], show:false},
-    {id:'r4', n:4, date:'2027-01-18', course:'Las Colinas', first:'10:09', last:'10:41', gap:8, groups:[], show:false}
+    {id:'r1', n:1, date:'2027-01-15', course:'Country Club of Mount Dora', first:'12:36', last:'13:08', gap:8, groups:[], show:false},
+    {id:'r2', n:2, date:'2027-01-16', course:'Country Club of Mount Dora', first:'10:09', last:'10:41', gap:8, groups:[], show:false},
+    {id:'r3', n:3, date:'2027-01-17', course:'Country Club of Mount Dora', first:'10:12', last:'10:44', gap:8, groups:[], show:false},
+    {id:'r4', n:4, date:'2027-01-18', course:'Country Club of Mount Dora', first:'10:09', last:'10:41', gap:8, groups:[], show:false}
   ],
   people: [],   // real guest list is pasted in by an organizer (Organizer tools → Import), so names aren't in this public file
   posts: [
@@ -157,11 +157,15 @@ const pack = (col, data) => {
   if (col==='cb_golf' && Array.isArray(data.groups)) return {...data, groups: data.groups.map(g=>Array.isArray(g)?{p:g}:g)};
   return data;
 };
-const unpack = (col, data) => {
+const unpack0 = (col, data) => {
   if (col==='cb_meta' && Array.isArray(data.rows)) return {...data, rows: data.rows.map(r=>Array.isArray(r)?r:[r.k, r.v])};
   if (col==='cb_golf' && Array.isArray(data.groups)) return {...data, groups: data.groups.map(g=>Array.isArray(g)?g:(g.p||[]))};
   return data;
 };
+/* Jan 2027: all four rounds moved from Mission Resort's courses to the Country Club of Mount Dora */
+const OLD_COURSES = ['El Campeón','Las Colinas'], GOLF_COURSE = 'Country Club of Mount Dora';
+const swapCourse = t => OLD_COURSES.reduce((x,o)=>x.split(o).join(GOLF_COURSE), String(t||''));
+const unpack = (col, data) => { const d = unpack0(col, data); return (col==='cb_golf' && OLD_COURSES.includes(d.course)) ? {...d, course: GOLF_COURSE} : d; };
 const S = { extras:[], posts:[], comments:[], dates:[], golf:[], people:[], pay:{}, info:null, paysum:null, config:null, photos:[], me:null, route:'home', open:{}, scores:[], ctp:[], hcp:{}, courses:{}, games:null };
 let DB;
 async function initDemo(){
@@ -213,7 +217,12 @@ async function initFirebase(){
           if (r && r[1]==='Saturday, January 16, 7–11 PM, Legends Ballroom. Formal wear with sneakers — no flip flops.'){ r[1]='Saturday, January 16, 6:30–11:45 PM, Legends Ballroom & Terrace. Formal wear with sneakers — no flip flops.'; await DB.set('cb_meta','info',{rows:inf.rows}); }
           const nd = SEED.dates.find(d=>d.title==='Black & Gold Sneaker Ball');
           for (let i=0;i<SEED.dates.length;i++){ const d=await DB.get('cb_dates','d'+i); if (d && d.title==='Black & Gold Sneaker Ball' && d.time==='7:00 PM') await DB.set('cb_dates','d'+i,{...nd}); }
-          await DB.set('cb_meta','config',{...c, v:2}); } }
+          await DB.set('cb_meta','config',{...c, v:2}); }
+        const c2 = await DB.get('cb_meta','config').catch(()=>null);
+        if (c2?.seeded && (c2.v||1) < 3){ S.loadStep='moving golf to Mount Dora';
+          for (const r of SEED.golf){ const d = await DB.get('cb_golf', r.id); if (d && d.course!==GOLF_COURSE) await DB.set('cb_golf', r.id, {...d, course: GOLF_COURSE}); }
+          for (let i=0;i<SEED.dates.length;i++){ const d=await DB.get('cb_dates','d'+i); if (d && OLD_COURSES.some(o=>(d.title||'').includes(o))) await DB.set('cb_dates','d'+i,{...d, title: swapCourse(d.title)}); }
+          await DB.set('cb_meta','config',{...c2, v:3}); } }
 
       start();
     }catch(e){ console.error(e);
@@ -357,7 +366,7 @@ V.dates = () => `<main><div class="row between"><h1>Timeline</h1>${ORG()?'<butto
   <section class="card">${datesHTML(dates())}</section></main>`;
 V.golf = () => {
   const gs=allGolfers();
-  return `<main>${golfNav('golf')}<h1 style="margin-top:6px">Tee times &amp; pairings</h1><div class="muted small">${gs.length} golfers · Mission Resort + Club</div>
+  return `<main>${golfNav('golf')}<h1 style="margin-top:6px">Tee times &amp; pairings</h1><div class="muted small">${gs.length} golfers · Country Club of Mount Dora</div>
   ${rounds().map(r=>{ const tees=[]; for (let t=r.first; t<=r.last; t=addMin(t,r.gap||8)) tees.push(t);
     const playing=gs.filter(g=>playsRound(g,r)).length, shown=r.show||ORG();
     return `<section class="card"><div class="row between"><h2 style="margin:0">Round ${r.n} · ${esc(r.course)}</h2>${ORG()?`<a class="btn ghost sm" href="#pair/${r.id}">Pairings</a>`:''}</div>
@@ -436,6 +445,7 @@ V.admin = () => {
 // Strokes: half the handicap, rounded up, never more than 9 (e.g. 7 → 4, 12 → 6, 20 → 9).
 // Net skins and net leaderboard use strokes on the hardest holes (by stroke index). Birdie pot = true (gross) birdies.
 const COURSES = {
+  'country-club-of-mount-dora': { name:'Country Club of Mount Dora', pars:[4,5,4,3,4,3,5,3,5, 4,4,3,5,4,5,4,3,4], si:[1,3,5,17,13,15,7,9,11, 6,16,18,14,2,12,4,10,8], verified:false },
   'el-campeon':  { name:'El Campeón',  pars:[5,3,4,4,4,4,4,3,4, 5,4,3,4,5,3,4,5,4], si:[3,13,11,1,9,7,5,15,17, 16,6,14,10,2,18,12,4,8], verified:true },
   'las-colinas': { name:'Las Colinas', pars:[4,3,4,4,5,3,4,4,4, 4,3,4,5,4,3,4,4,5], si:[14,16,2,6,10,18,12,4,8, 13,15,3,7,1,11,17,9,5], verified:false }
 };
@@ -540,7 +550,7 @@ V.board = (rid) => {
   ${bd.list.length?bd.list.map(b=>`<div class="li"><span>${esc(b.n)} · #${b.h} ${b.label}</span><b>${money(bd.each)}</b></div>`).join(''):'<div class="small muted" style="margin-top:6px">No birdies yet.</div>'}</section>
   <section class="card"><h2>Closest to the pin${amt('ctp')}</h2><div class="small muted">Marker on the green · par or better to win · ${cp.players} in · pot ${money(cp.pot)} · ${cp.won?`split ${cp.won} way${cp.won>1?'s':''} · ${money(cp.each)} each`:'split among the par 3s that are won'}</div>
   ${cp.holes.map(x=>`<div class="li"><span>#${x.h} · ${x.e?`${esc(x.e.name)} <span class="tiny muted">${ctpFt(x.e)}</span>`:'<span class="muted">open</span>'}</span><b>${x.e?money(cp.each):''}</b></div>`).join('')}</section>
-  ${!c.verified?`<div class="tiny muted">Las Colinas pars and stroke holes are from online scorecards — an organizer should check them against the card in Setup.</div>`:''}
+  ${!c.verified?`<div class="tiny muted">${esc(c.name)} pars and stroke holes are from online scorecards — an organizer should check them against the card in Setup.</div>`:''}
   </main>`;
 };
 function overallHTML(){
@@ -620,7 +630,7 @@ V.golfadmin = () => {
   ${[['skins','Skins (net)'],['birdie','Birdie pot (true birdies)'],['ctp','Closest to the pin']].map(([k,l])=>`<div class="li" style="grid-template-columns:1fr 90px"><span>${l}</span><input type="number" inputmode="decimal" min="0" step="1" value="${g[k]||''}" data-gamt="${k}" placeholder="$" style="padding:8px"></div>`).join('')}
   <details style="margin-top:8px"><summary class="small" style="color:var(--gold2)">Who's in each game (everyone by default)</summary>
   ${names.map(n=>`<div class="li" style="grid-template-columns:1fr auto auto auto;gap:10px"><span class="small">${esc(n)}</span>${['skins','birdie','ctp'].map(k=>`<label class="tiny"><input type="checkbox" style="width:auto" data-gin="${k}|${esc(n)}" ${inGame(n,k)?'checked':''}> ${k==='birdie'?'Birdie':k==='ctp'?'CTP':'Skins'}</label>`).join('')}</div>`).join('')}</details></section>
-  ${Object.keys(COURSES).map(id=>{ const c={...COURSES[id], ...(S.courses?.[id]||{})}; return `<section class="card"><h2>${esc(c.name)} card</h2>${!c.verified?'<div class="small" style="color:var(--bad)">Please check against the real scorecard — online sources disagree for this course.</div>':''}
+  ${[...new Set(rounds().map(r=>cid(r.course)))].filter(id=>COURSES[id]).map(id=>{ const c={...COURSES[id], ...(S.courses?.[id]||{})}; return `<section class="card"><h2>${esc(c.name)} card</h2>${!c.verified?'<div class="small" style="color:var(--bad)">Please check against the real scorecard — online sources disagree for this course.</div>':''}
     <label class="f" for="cp_${id}">Pars, holes 1–18 (comma separated)</label><input id="cp_${id}" value="${c.pars.join(',')}">
     <label class="f" for="cs_${id}">Stroke index (handicap) holes 1–18</label><input id="cs_${id}" value="${c.si.join(',')}">
     <div class="row" style="margin-top:8px"><button class="btn sm" data-csave="${id}">Save card</button><span class="small muted">Par ${c.pars.reduce((a,b)=>a+b,0)}</span></div><div class="msg" id="cm_${id}"></div></section>`; }).join('')}
