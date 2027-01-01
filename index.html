@@ -81,18 +81,18 @@ const SEED = {
     {date:'2026-11-15', title:'Buffet & bar payment due — $121.83 per guest', note:'Zelle to Kelleye Elmore (see Event details). No exceptions.', due:true},
     {date:'2026-12-15', title:'Room deposit due — $189', note:'Call Mission Resort at 800-874-9053, reference "Capricorn Birthday Bash". No exceptions.', due:true},
     {date:'2027-01-14', title:'Capricorn Bash begins', note:'5-night guests arrive.'},
-    {date:'2027-01-15', time:'12:36 PM', title:'Round 1 — Country Club of Mount Dora', note:'Tee times 12:36–1:08 PM.'},
-    {date:'2027-01-16', time:'10:09 AM', title:'Round 2 — Country Club of Mount Dora', note:'Tee times 10:09–10:41 AM.'},
+    {date:'2027-01-15', time:'12:33 PM', title:'Round 1 — Country Club of Mount Dora', note:'Tee times 12:33–12:57 PM (4 tee times).'},
+    {date:'2027-01-16', time:'10:25 AM', title:'Round 2 — Country Club of Mount Dora', note:'Tee times 10:25–11:13 AM (7 tee times).'},
     {date:'2027-01-16', time:'6:30 PM', title:'Black & Gold Sneaker Ball', note:'Legends Ballroom & Terrace. Cocktail hour 6:30, dinner 7:15, cake 8:30, dancing 9:00. Formal with sneakers.'},
-    {date:'2027-01-17', time:'10:12 AM', title:'Round 3 — Country Club of Mount Dora', note:'Tee times 10:12–10:44 AM.'},
-    {date:'2027-01-18', time:'10:09 AM', title:'Round 4 — Country Club of Mount Dora', note:'Tee times 10:09–10:41 AM (5-night guests).'},
+    {date:'2027-01-17', time:'10:00 AM', title:'Round 3 — Country Club of Mount Dora', note:'Tee times 10:00–10:40 AM (6 tee times).'},
+    {date:'2027-01-18', time:'10:00 AM', title:'Round 4 — Country Club of Mount Dora', note:'Tee times 10:00–10:16 AM (3 tee times, 5-night guests).'},
     {date:'2027-01-19', title:'Capricorn Bash ends', note:'Safe travels, family!'}
   ],
   golf: [
-    {id:'r1', n:1, date:'2027-01-15', course:'Country Club of Mount Dora', first:'12:36', last:'13:08', gap:8, groups:[], show:false},
-    {id:'r2', n:2, date:'2027-01-16', course:'Country Club of Mount Dora', first:'10:09', last:'10:41', gap:8, groups:[], show:false},
-    {id:'r3', n:3, date:'2027-01-17', course:'Country Club of Mount Dora', first:'10:12', last:'10:44', gap:8, groups:[], show:false},
-    {id:'r4', n:4, date:'2027-01-18', course:'Country Club of Mount Dora', first:'10:09', last:'10:41', gap:8, groups:[], show:false}
+    {id:'r1', n:1, date:'2027-01-15', course:'Country Club of Mount Dora', first:'12:33', last:'12:57', gap:8, groups:[], show:false},
+    {id:'r2', n:2, date:'2027-01-16', course:'Country Club of Mount Dora', first:'10:25', last:'11:13', gap:8, groups:[], show:false},
+    {id:'r3', n:3, date:'2027-01-17', course:'Country Club of Mount Dora', first:'10:00', last:'10:40', gap:8, groups:[], show:false},
+    {id:'r4', n:4, date:'2027-01-18', course:'Country Club of Mount Dora', first:'10:00', last:'10:16', gap:8, groups:[], show:false}
   ],
   people: [],   // real guest list is pasted in by an organizer (Organizer tools → Import), so names aren't in this public file
   posts: [
@@ -165,7 +165,13 @@ const unpack0 = (col, data) => {
 /* Jan 2027: all four rounds moved from Mission Resort's courses to the Country Club of Mount Dora */
 const OLD_COURSES = ['El Campeón','Las Colinas'], GOLF_COURSE = 'Country Club of Mount Dora';
 const swapCourse = t => OLD_COURSES.reduce((x,o)=>x.split(o).join(GOLF_COURSE), String(t||''));
-const unpack = (col, data) => { const d = unpack0(col, data); return (col==='cb_golf' && OLD_COURSES.includes(d.course)) ? {...d, course: GOLF_COURSE} : d; };
+/* Mount Dora tee times confirmed by Attila Pinter (Ascend Golf), Dec 29, 2026 — 8 minutes apart */
+const MD_TEES = {1:['12:33','12:57'], 2:['10:25','11:13'], 3:['10:00','10:40'], 4:['10:00','10:16']}, OLD_FIRST = {1:'12:36', 2:'10:09', 3:'10:12', 4:'10:09'};
+const MD_DATE = {1:['12:33 PM','Tee times 12:33–12:57 PM (4 tee times).'], 2:['10:25 AM','Tee times 10:25–11:13 AM (7 tee times).'], 3:['10:00 AM','Tee times 10:00–10:40 AM (6 tee times).'], 4:['10:00 AM','Tee times 10:00–10:16 AM (3 tee times, 5-night guests).']};
+const unpack = (col, data) => { let d = unpack0(col, data);
+  if (col==='cb_golf' && OLD_COURSES.includes(d.course)) d = {...d, course: GOLF_COURSE};
+  if (col==='cb_golf' && MD_TEES[d.n] && d.first===OLD_FIRST[d.n]) d = {...d, first: MD_TEES[d.n][0], last: MD_TEES[d.n][1], gap: 8};
+  return d; };
 const S = { extras:[], posts:[], comments:[], dates:[], golf:[], people:[], pay:{}, info:null, paysum:null, config:null, photos:[], me:null, route:'home', open:{}, scores:[], ctp:[], hcp:{}, courses:{}, games:null };
 let DB;
 async function initDemo(){
@@ -222,7 +228,12 @@ async function initFirebase(){
         if (c2?.seeded && (c2.v||1) < 3){ S.loadStep='moving golf to Mount Dora';
           for (const r of SEED.golf){ const d = await DB.get('cb_golf', r.id); if (d && d.course!==GOLF_COURSE) await DB.set('cb_golf', r.id, {...d, course: GOLF_COURSE}); }
           for (let i=0;i<SEED.dates.length;i++){ const d=await DB.get('cb_dates','d'+i); if (d && OLD_COURSES.some(o=>(d.title||'').includes(o))) await DB.set('cb_dates','d'+i,{...d, title: swapCourse(d.title)}); }
-          await DB.set('cb_meta','config',{...c2, v:3}); } }
+          await DB.set('cb_meta','config',{...c2, v:3}); }
+        const c3 = await DB.get('cb_meta','config').catch(()=>null);
+        if (c3?.seeded && (c3.v||1) < 4){ S.loadStep='updating the Mount Dora tee times';
+          for (const r of SEED.golf){ const d = await DB.get('cb_golf', r.id); const t = MD_TEES[r.n]; if (d && t && (d.first!==t[0] || d.last!==t[1])) await DB.set('cb_golf', r.id, {...d, first:t[0], last:t[1], gap:8}); }
+          for (let i=0;i<SEED.dates.length;i++){ const d=await DB.get('cb_dates','d'+i); const m=(d?.title||'').match(/^Round (\d)/); if (m && MD_DATE[m[1]]) await DB.set('cb_dates','d'+i,{...d, time: MD_DATE[m[1]][0], note: MD_DATE[m[1]][1]}); }
+          await DB.set('cb_meta','config',{...c3, v:4}); } }
 
       start();
     }catch(e){ console.error(e);
